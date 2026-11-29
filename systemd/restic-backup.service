@@ -1,0 +1,30 @@
+[Unit]
+Description=Sauvegarde hors site chiffree (restic vers Backblaze B2)
+Documentation=file:///srv/infra/docs/runbook.md
+# Le reseau doit etre pret : le depot est distant.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=kouskefil
+Group=kouskefil
+ExecStart=/srv/infra/scripts/restic-backup.sh
+
+# Cache de restic place hors du repertoire personnel, pour pouvoir
+# interdire l'acces a /home (voir ProtectHome plus bas).
+Environment=RESTIC_CACHE_DIR=/srv/restic/cache
+
+# Une sauvegarde hors site peut etre longue si le lien est lent ;
+# au-dela de 2 h, c'est qu'il y a un probleme.
+TimeoutStartSec=2h
+
+# Durcissement : le script lit quelques chemins et n'ecrit que dans deux.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/metrics /srv/restic/cache
+
+[Install]
+WantedBy=multi-user.target

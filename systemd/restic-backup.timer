@@ -1,0 +1,17 @@
+[Unit]
+Description=Declenche la sauvegarde hors site chiffree (restic)
+
+[Timer]
+# 03:15 : 45 minutes apres la sauvegarde PostgreSQL de 02:30,
+# largement de quoi la laisser finir.
+OnCalendar=*-*-* 03:15:00
+
+# Rattrapage si le serveur etait eteint a l'heure prevue.
+Persistent=true
+
+# Petit decalage aleatoire : evite de taper sur B2 a la seconde pres,
+# comme des milliers d'autres sauvegardes.
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

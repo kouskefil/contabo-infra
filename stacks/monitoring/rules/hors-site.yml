@@ -1,0 +1,40 @@
+# Regles d'alerte sur la sauvegarde hors site (restic vers Backblaze B2).
+#
+# Memes principes que le groupe "sauvegardes" : un echec, une sauvegarde
+# trop ancienne, et l'absence pure et simple de la mesure.
+
+groups:
+  - name: hors-site
+    rules:
+
+      - alert: SauvegardeHorsSiteEnEchec
+        expr: restic_backup_last_run_success == 0
+        for: 5m
+        labels:
+          severite: critique
+        annotations:
+          summary: "La sauvegarde hors site a echoue"
+          description: "Le dernier envoi vers Backblaze B2 ne s'est pas termine correctement. Voir : journalctl -u restic-backup.service -n 50"
+
+      # Le timer tourne toutes les 24 h : 36 h laissent la place a un
+      # rattrapage apres un redemarrage sans declencher de fausse alerte.
+      - alert: SauvegardeHorsSiteTropAncienne
+        expr: time() - restic_backup_last_run_timestamp_seconds > 36 * 3600
+        for: 30m
+        labels:
+          severite: critique
+        annotations:
+          summary: "Aucune sauvegarde hors site depuis plus de 36 h"
+          description: "Derniere execution il y a {{ $value | humanizeDuration }}."
+
+      # Sans cette regle, la disparition du fichier de metriques rendrait
+      # les deux precedentes muettes - et un silence ressemble a tort a
+      # une bonne nouvelle.
+      - alert: MetriqueSauvegardeHorsSiteAbsente
+        expr: absent(restic_backup_last_run_success)
+        for: 2h
+        labels:
+          severite: avertissement
+        annotations:
+          summary: "Plus aucune mesure de sauvegarde hors site"
+          description: "Le fichier /srv/metrics/restic_backup.prom n'est plus produit ou plus lu par node-exporter."
