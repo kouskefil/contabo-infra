@@ -1,0 +1,104 @@
+name: gitlab
+
+# GitLab CE auto-heberge.
+#
+# L'image Omnibus embarque TOUT : nginx, Puma, Sidekiq, Gitaly, PostgreSQL,
+# Redis et le registry. On ne reutilise pas le PostgreSQL du VPS : GitLab ne
+# supporte pas encore PostgreSQL 18, et la base embarquee est celle que
+# GitLab teste.
+#
+# TLS est assure par Caddy. GitLab parle en HTTP sur le reseau Docker.
+
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.5.6-ce.0
+    restart: unless-stopped
+    hostname: gitlab.kouskefil.tech
+
+    # Gitaly et PostgreSQL utilisent la memoire partagee.
+    shm_size: 256m
+
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://gitlab.kouskefil.tech'
+        registry_external_url 'https://registry.kouskefil.tech'
+        gitlab_rails['time_zone'] = 'Europe/Paris'
+
+        # --- Derriere Caddy -------------------------------------------------
+        # GitLab ne fait pas de TLS : il ecoute en HTTP, Caddy chiffre.
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        nginx['proxy_set_headers'] = {
+          'X-Forwarded-Proto' => 'https',
+          'X-Forwarded-Ssl' => 'on'
+        }
+        letsencrypt['enable'] = false
+
+        # Le registry a besoin de son propre port interne : le 80 est pris.
+        registry_nginx['listen_port'] = 5050
+        registry_nginx['listen_https'] = false
+        registry_nginx['proxy_set_headers'] = {
+          'X-Forwarded-Proto' => 'https',
+          'X-Forwarded-Ssl' => 'on'
+        }
+
+        # Sans cela, GitLab journalise l'IP de Caddy au lieu de celle du
+        # visiteur, et applique ses limites de debit a Caddy lui-meme.
+        gitlab_rails['trusted_proxies'] = ['172.16.0.0/12']
+        nginx['real_ip_trusted_addresses'] = ['172.16.0.0/12']
+        nginx['real_ip_header'] = 'X-Forwarded-For'
+        nginx['real_ip_recursive'] = 'on'
+
+        # --- Memoire --------------------------------------------------------
+        # Reglages volontairement bas : usage solo, pas mille utilisateurs.
+        puma['worker_processes'] = 2
+        sidekiq['max_concurrency'] = 10
+        postgresql['shared_buffers'] = '512MB'
+
+        # La surveillance embarquee (Prometheus + 4 exporters) ferait double
+        # emploi avec la stack monitoring et coute plusieurs centaines de Mo.
+        prometheus_monitoring['enable'] = false
+
+        # --- Securite -------------------------------------------------------
+        # Personne ne cree de compte sans invitation.
+        gitlab_rails['gitlab_signup_enabled'] = false
+
+        # --- Sauvegardes locales --------------------------------------------
+        # Dans le volume gitlab_data ; extraction manuelle (voir runbook).
+        gitlab_rails['manage_backup_path'] = true
+        gitlab_rails['backup_path'] = '/var/opt/gitlab/backups'
+        gitlab_rails['backup_keep_time'] = 604800
+
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+
+    # Aucun port publie : tout passe par Caddy.
+    networks:
+      proxy:
+        aliases:
+          - gitlab-web
+
+    # GitLab est gourmand par nature ; ce plafond l'empeche de prendre toute
+    # la machine si un pipeline ou une indexation s'emballe.
+    mem_limit: 8g
+    cpus: 4
+
+    # L'image definit deja son propre healthcheck.
+    # Comptez 5 a 10 minutes avant le premier passage en "healthy".
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:
