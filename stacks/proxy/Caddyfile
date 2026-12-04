@@ -21,6 +21,29 @@ demo.kouskefil.tech {
 	encode zstd gzip
 	reverse_proxy demo-web:8080
 }
+gitlab.kouskefil.tech {
+	import security_headers
+	encode zstd gzip
+
+	# Un push Git ou un envoi de paquet peut etre volumineux.
+	request_body {
+		max_size 1GB
+	}
+
+	reverse_proxy gitlab-web:80
+}
+
+registry.kouskefil.tech {
+	import security_headers
+
+	# Les couches d'images sont grosses, et deja compressees :
+	# pas de "encode" ici, ce serait du travail pour rien.
+	request_body {
+		max_size 5GB
+	}
+
+	reverse_proxy gitlab-web:5050
+}
 
 api.kouskefil.tech {
 	import security_headers
@@ -33,6 +56,8 @@ api.kouskefil.tech {
 		}
 		reverse_proxy clients-app:8080
 	}
+
+
 
 @taches path /taches /taches/*
 	handle @taches {
